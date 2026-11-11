@@ -1,7 +1,7 @@
-"""Visualization utilities for training curves, confusion matrix, and heatmap overlays."""
+"""Visualization utilities for training curves, confusion matrix, heatmap overlays, and video timelines."""
 
 from pathlib import Path
-from typing import List, Union
+from typing import Any, Dict, List, Optional, Union
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -16,15 +16,7 @@ def plot_training_curves(
     val_accs: List[float],
     save_path: str,
 ) -> None:
-    """Plot and save loss and accuracy curves across training epochs.
-
-    Args:
-        train_losses: List of training losses per epoch.
-        val_losses: List of validation losses per epoch.
-        train_accs: List of training accuracies per epoch.
-        val_accs: List of validation accuracies per epoch.
-        save_path: Destination path for the saved PNG figure.
-    """
+    """Plot and save loss and accuracy curves across training epochs."""
     Path(save_path).parent.mkdir(parents=True, exist_ok=True)
     epochs = range(1, len(train_losses) + 1)
 
@@ -40,14 +32,13 @@ def plot_training_curves(
     ax1.grid(True, linestyle="--", alpha=0.6)
 
     # Accuracy curve
-    ax1_acc = ax2
-    ax1_acc.plot(epochs, train_accs, "b-o", label="Train Acc", linewidth=2)
-    ax1_acc.plot(epochs, val_accs, "r-s", label="Val Acc", linewidth=2)
-    ax1_acc.set_title("Epoch Accuracy Curve", fontsize=14, fontweight="bold")
-    ax1_acc.set_xlabel("Epoch", fontsize=12)
-    ax1_acc.set_ylabel("Accuracy", fontsize=12)
-    ax1_acc.legend(fontsize=11)
-    ax1_acc.grid(True, linestyle="--", alpha=0.6)
+    ax2.plot(epochs, train_accs, "b-o", label="Train Acc", linewidth=2)
+    ax2.plot(epochs, val_accs, "r-s", label="Val Acc", linewidth=2)
+    ax2.set_title("Epoch Accuracy Curve", fontsize=14, fontweight="bold")
+    ax2.set_xlabel("Epoch", fontsize=12)
+    ax2.set_ylabel("Accuracy", fontsize=12)
+    ax2.legend(fontsize=11)
+    ax2.grid(True, linestyle="--", alpha=0.6)
 
     plt.tight_layout()
     plt.savefig(save_path, dpi=200)
@@ -60,14 +51,7 @@ def plot_confusion_matrix(
     save_path: str,
     title: str = "Confusion Matrix",
 ) -> None:
-    """Plot and save a stylized confusion matrix.
-
-    Args:
-        cm: 2D numpy array or nested list of shape (num_classes, num_classes).
-        class_names: Names for class 0 and class 1.
-        save_path: Path to save the figure.
-        title: Title of the plot.
-    """
+    """Plot and save a stylized confusion matrix."""
     cm = np.asarray(cm)
     Path(save_path).parent.mkdir(parents=True, exist_ok=True)
     fig, ax = plt.subplots(figsize=(6, 5))
@@ -84,7 +68,6 @@ def plot_confusion_matrix(
         xlabel="Predicted Label",
     )
 
-    # Text annotations inside cells
     thresh = cm.max() / 2.0
     for i in range(cm.shape[0]):
         for j in range(cm.shape[1]):
@@ -110,19 +93,9 @@ def apply_heatmap_overlay(
     alpha: float = 0.45,
     colormap_name: str = "jet",
 ) -> np.ndarray:
-    """Overlay a normalized 2D heatmap [0, 1] onto an RGB image [0, 255].
-
-    Args:
-        image: Original RGB image array of shape (H, W, 3), uint8.
-        heatmap: 2D float array of shape (H, W) in [0, 1].
-        alpha: Blending weight for heatmap overlay (0 to 1).
-        colormap_name: Matplotlib colormap name ('jet', 'viridis', etc.).
-
-    Returns:
-        Blended RGB image array of shape (H, W, 3), uint8.
-    """
+    """Overlay a normalized 2D heatmap [0, 1] onto an RGB image [0, 255]."""
     cmap = plt.get_cmap(colormap_name)
-    heatmap_colored = cmap(np.clip(heatmap, 0.0, 1.0))[:, :, :3]  # shape (H, W, 3), float in [0, 1]
+    heatmap_colored = cmap(np.clip(heatmap, 0.0, 1.0))[:, :, :3]
     heatmap_rgb = (heatmap_colored * 255).astype(np.uint8)
 
     if image.dtype != np.uint8:
@@ -132,23 +105,96 @@ def apply_heatmap_overlay(
     return np.clip(blended, 0, 255).astype(np.uint8)
 
 
+def plot_video_probability_timeline(
+    timeline_records: List[Dict[str, Any]],
+    verdict: str,
+    confidence: float,
+    video_name: str,
+    save_path: str,
+    uncertain_low: float = 0.40,
+    uncertain_high: float = 0.60,
+) -> None:
+    """Plot and save a comprehensive video probability timeline with temporal smoothing.
+
+    Args:
+        timeline_records: List of dicts with 'timestamp', 'prob_fake', 'prob_smooth', 'top_region'.
+        verdict: Final video verdict ('REAL', 'FAKE', or 'UNCERTAIN').
+        confidence: Video confidence percentage (0 to 100).
+        video_name: Identifier name of the analyzed video.
+        save_path: Output file path for timeline PNG.
+        uncertain_low: Lower margin bound for UNCERTAIN zone.
+        uncertain_high: Upper margin bound for UNCERTAIN zone.
+    """
+    Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+
+    if not timeline_records:
+        return
+
+    timestamps = [r.get("timestamp", idx) for idx, r in enumerate(timeline_records)]
+    raw_probs = [r.get("prob_fake", 0.5) for r in timeline_records]
+    smooth_probs = [r.get("prob_smooth", r.get("prob_fake", 0.5)) for r in timeline_records]
+
+    fig, ax = plt.subplots(figsize=(12, 5))
+
+    # Zone shading
+    t_min = min(timestamps)
+    t_max = max(timestamps)
+    if t_min == t_max:
+        t_max = t_min + 1.0
+
+    ax.axhspan(uncertain_high, 1.0, color="red", alpha=0.10, label="FAKE Zone (>0.60)")
+    ax.axhspan(uncertain_low, uncertain_high, color="orange", alpha=0.12, label="UNCERTAIN Band (0.40–0.60)")
+    ax.axhspan(0.0, uncertain_low, color="green", alpha=0.10, label="REAL Zone (<0.40)")
+
+    # Threshold horizontal reference lines
+    ax.axhline(0.50, color="gray", linestyle=":", linewidth=1.2, alpha=0.7)
+    ax.axhline(uncertain_low, color="orange", linestyle="--", linewidth=1.2, alpha=0.8)
+    ax.axhline(uncertain_high, color="orange", linestyle="--", linewidth=1.2, alpha=0.8)
+
+    # Plot raw vs smoothed curves
+    ax.scatter(timestamps, raw_probs, color="steelblue", alpha=0.55, s=28, label="Per-Frame P(Fake)")
+    ax.plot(timestamps, smooth_probs, color="darkblue", linewidth=2.5, label="Temporally Smoothed")
+
+    # Annotate top suspicious regions for high-confidence fake frames
+    for r in timeline_records:
+        if r.get("prob_fake", 0) > 0.70 and r.get("top_region"):
+            ax.annotate(
+                r["top_region"],
+                (r["timestamp"], r["prob_fake"]),
+                textcoords="offset points",
+                xytext=(0, 8),
+                ha="center",
+                fontsize=8,
+                color="darkred",
+                fontweight="bold",
+            )
+
+    # Title with verdict styling
+    verdict_color = "red" if verdict == "FAKE" else ("orange" if verdict == "UNCERTAIN" else "green")
+    ax.set_title(
+        f"Video Probability Timeline: {video_name} | Verdict: {verdict} ({confidence:.1f}%)",
+        fontsize=14,
+        fontweight="bold",
+        color=verdict_color,
+    )
+    ax.set_xlabel("Time (seconds)", fontsize=11)
+    ax.set_ylabel("P(Fake)", fontsize=11)
+    ax.set_ylim(-0.05, 1.05)
+    ax.set_xlim(t_min - 0.2, t_max + 0.2)
+    ax.grid(True, linestyle="--", alpha=0.5)
+    ax.legend(loc="upper right", fontsize=9, framealpha=0.9)
+
+    plt.tight_layout()
+    plt.savefig(save_path, dpi=200)
+    plt.close()
+
+
 def create_gallery_grid(
     items: List[dict],
     save_path: str,
     cols: int = 4,
 ) -> None:
-    """Create a structured gallery image of original images side-by-side with explainability overlays.
-
-    Args:
-        items: List of dictionaries with keys:
-            - 'orig_image': RGB array or PIL Image
-            - 'overlay_image': RGB array or PIL Image
-            - 'true_label': str
-            - 'pred_label': str
-            - 'fake_prob': float
-        save_path: Destination path for the saved gallery image.
-        cols: Number of sample pairs per row.
-    """
+    """Create a structured gallery image of original images side-by-side with explainability overlays."""
     Path(save_path).parent.mkdir(parents=True, exist_ok=True)
     num_items = len(items)
     rows = (num_items + cols - 1) // cols
@@ -176,7 +222,6 @@ def create_gallery_grid(
         grid_img.paste(orig, (x_offset, y_offset + 25))
         grid_img.paste(overlay, (x_offset + 220, y_offset + 25))
 
-        # Title text
         true_lbl = item.get("true_label", "?")
         pred_lbl = item.get("pred_label", "?")
         fake_prob = item.get("fake_prob", 0.0)

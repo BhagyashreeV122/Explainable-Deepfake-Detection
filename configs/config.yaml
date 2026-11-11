@@ -1,26 +1,49 @@
 seed: 42
 
 dataset:
-  raw_dataset_dir: "C:/Users/ashna/Downloads/FaceForensics++_C23"
+  # Legacy single-path fallback for backward compatibility
+  raw_dataset_dir: "C:/Users/ashna/Downloads/reva university/seventh semester/RIO/FaceForensics++_C23"
   processed_dir: "data/faces"
   manifest_path: "data/faces/manifest.csv"
-  real_folder: "original"
-  fake_folders:
-    - "Deepfakes"
-    - "Face2Face"
-    - "FaceSwap"
-    - "NeuralTextures"
-  ignored_folders:
-    - "DeepFakeDetection"
-    - "FaceShifter"
-  limit_pairs: 250
-  frames_per_video: 10
   crop_margin: 0.25
   image_size: 224
   split_ratios:
     train: 0.70
     val: 0.15
     test: 0.15
+
+  # FaceForensics++ configuration
+  ffpp:
+    raw_dir: "C:/Users/ashna/Downloads/reva university/seventh semester/RIO/FaceForensics++_C23"
+    real_folder: "original"
+    fake_folders:
+      - "Deepfakes"
+      - "Face2Face"
+      - "FaceSwap"
+      - "NeuralTextures"
+    ignored_folders:
+      - "DeepFakeDetection"
+      - "FaceShifter"
+    frames_per_video: 15
+    # limit_pairs: null  # null = use all 500 official pairs
+
+  # Celeb-DF v2 configuration
+  celebdf:
+    raw_dir: "C:/Users/ashna/Downloads/reva university/seventh semester/RIO/Celeb-DF"
+    test_list: "List_of_testing_videos.txt"
+    real_folders:
+      - "Celeb-real"
+      - "YouTube-real"
+    fake_folders:
+      - "Celeb-synthesis"
+    frames_per_video: 15
+
+robustness:
+  jpeg_p: 0.5
+  resize_p: 0.3
+  blur_p: 0.3
+  noise_p: 0.3
+  video_p: 0.3
 
 model:
   name: "efficientnet_b0"
@@ -32,16 +55,23 @@ model:
 training:
   batch_size: 32
   num_workers: 0
-  epochs: 5
-  learning_rate: 0.0003
+  epochs: 20
+  learning_rate: 0.0003   # fallback if lr_cnn/lr_vit not set
+  lr_cnn: 0.0003          # EfficientNet-B0
+  lr_vit: 0.0001          # ViT-Tiny (lower LR for ViT)
   weight_decay: 0.0001
   min_lr: 0.000001
+  warmup_epochs: 2
   mixed_precision: true
-  early_stopping_patience: 3
+  early_stopping_patience: 5
+  label_smoothing: 0.05
 
 evaluation:
   batch_size: 32
   num_workers: 0
+  uncertain_threshold_low: 0.40
+  uncertain_threshold_high: 0.60
+  disagreement_threshold: 0.30
   metrics:
     - "accuracy"
     - "auc"

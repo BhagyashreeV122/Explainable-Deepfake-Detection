@@ -1,4 +1,4 @@
-"""PyTorch Dataset for FaceForensics++ extracted face crops."""
+"""PyTorch Dataset for FaceForensics++ and Celeb-DF extracted face crops."""
 
 from pathlib import Path
 from typing import Callable, Dict, Optional, Tuple, Union
@@ -12,12 +12,13 @@ IDX_TO_LABEL = {0: "real", 1: "fake"}
 
 
 class FaceDataset(Dataset):
-    """Dataset for binary deepfake detection (real vs fake face crops)."""
+    """Dataset for binary deepfake detection supporting multiple datasets and splits."""
 
     def __init__(
         self,
         manifest_df: Union[pd.DataFrame, str, Path],
         split: Optional[str] = None,
+        dataset: Optional[str] = None,
         transform: Optional[Callable] = None,
     ) -> None:
         """Initialize the dataset.
@@ -25,6 +26,7 @@ class FaceDataset(Dataset):
         Args:
             manifest_df: DataFrame or path to manifest CSV.
             split: Filter to specific split ('train', 'val', 'test') if provided.
+            dataset: Filter to specific dataset ('ffpp', 'celebdf') if provided.
             transform: Transform pipeline to apply to images.
         """
         if isinstance(manifest_df, (str, Path)):
@@ -34,6 +36,9 @@ class FaceDataset(Dataset):
 
         if split is not None:
             self.df = self.df[self.df["split"] == split].reset_index(drop=True)
+
+        if dataset is not None and "dataset" in self.df.columns:
+            self.df = self.df[self.df["dataset"] == dataset].reset_index(drop=True)
 
         self.transform = transform
 
@@ -47,7 +52,7 @@ class FaceDataset(Dataset):
             candidate = Path(__file__).resolve().parent.parent.parent / row["filepath"]
             if candidate.exists():
                 img_path = candidate
-        label_str = row["label"]
+        label_str = str(row["label"])
         label = LABEL_TO_IDX[label_str.lower()]
 
         with Image.open(img_path) as img:
@@ -58,11 +63,14 @@ class FaceDataset(Dataset):
                 image_tensor = img
 
         meta = {
-            "filepath": str(img_path),
+            "filepath": str(img_path).replace("\\", "/"),
+            "dataset": str(row.get("dataset", "ffpp")),
             "split": str(row.get("split", "")),
             "label_str": label_str,
+            "video_id": str(row.get("video_id", row.get("source_video", ""))),
             "pair_id": str(row.get("pair_id", "")),
-            "source_video": str(row.get("source_video", "")),
+            "frame_idx": int(row.get("frame_idx", 0)),
+            "method": str(row.get("method", "unknown")),
         }
 
         return image_tensor, label, meta

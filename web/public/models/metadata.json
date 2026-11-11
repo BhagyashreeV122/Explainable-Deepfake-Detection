@@ -1,0 +1,24 @@
+{
+  "date": "2026-11-11 08:12:52",
+  "datasets": [
+    "FaceForensics++",
+    "Celeb-DF v2"
+  ],
+  "ffpp_only": false,
+  "splits": {
+    "train": 0.7,
+    "val": 0.15,
+    "test": 0.15
+  },
+  "seed": 42,
+  "epochs": 12,
+  "val_auc": {
+    "efficientnet_b0": 0.9513,
+    "vit_tiny_patch16_224": 0.9354
+  },
+  "git_hash": "local-run",
+  "model_architectures": {
+    "cnn": "efficientnet_b0",
+    "vit": "vit_tiny_patch16_224"
+  }
+}

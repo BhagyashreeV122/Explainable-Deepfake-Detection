@@ -1,0 +1,8 @@
+Model,Accuracy,Balanced Acc,AUC,F1,Real->Fake errors,Fake->Real errors,Size (MB),Latency (ms)
+EfficientNet-B0 (FP32),0.7,0.7,0.88,0.5714,0,3,16.02,40.8
+ViT-Tiny (FP32),0.8,0.8,0.92,0.8,1,1,22.18,106.2
+EfficientNet-B0 (INT8),0.6,0.6,0.36,0.3333,0,4,4.32,429.5
+ViT-Tiny (INT8),0.8,0.8,0.92,0.8,1,1,5.9,97.1
+Ensemble (FP32),0.8,0.8,0.92,0.8,1,1,38.2,147.0
+Ensemble (INT8),0.8,0.8,0.96,0.8,1,1,10.22,526.6
+Ensemble (EffNet FP32 + ViT INT8) - deployed,0.8,0.8,0.92,0.75,0,2,21.92,137.9

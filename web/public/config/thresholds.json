@@ -1,0 +1,19 @@
+{
+  "version": "2.0",
+  "tuned_on": "validation",
+  "num_val_samples": 7374,
+  "decision_rule": "Average p >= 0.50",
+  "threshold": 0.50,
+  "val_accuracy": 0.8831,
+  "val_balanced_accuracy": 0.8831,
+  "val_real_fp": 365,
+  "val_fake_fn": 497,
+  "test_accuracy": 0.8884,
+  "test_balanced_accuracy": 0.8884,
+  "test_auc": 0.9571,
+  "test_total": 9470,
+  "labels": {
+    "low_side": "REAL",
+    "high_side": "FAKE"
+  }
+}

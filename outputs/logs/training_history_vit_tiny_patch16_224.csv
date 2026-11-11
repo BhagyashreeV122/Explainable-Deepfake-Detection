@@ -1,0 +1,2 @@
+epoch,model,lr,train_loss,train_acc,val_loss,val_acc,val_auc,val_f1
+1,vit_tiny_patch16_224,0.0003,0.83842059603511,0.4841571609632446,0.6974727070849874,0.5,0.5228024574669188,0.0

@@ -20,6 +20,7 @@ import yaml
 
 from src.data.transforms import get_val_transforms
 from src.explainability.explainer import BaseExplainer, get_explainer
+from src.explainability.region_explainer import analyze_regions
 from src.models.detector import DeepfakeDetector
 from src.utils.logger import get_logger
 from src.utils.visualize import apply_heatmap_overlay
@@ -333,7 +334,16 @@ class InferencePipeline:
         # Overlay heatmap on face crop
         heatmap_overlay = apply_heatmap_overlay(face_crop_rgb, heatmap, alpha=0.45, colormap_name="jet")
 
-        # 5. Combined panel
+        # 5. Region-based explainability & text generation
+        confidence_pct = (prob_fake if verdict == "FAKE" else prob_real) * 100.0
+        region_info = analyze_regions(
+            heatmap=heatmap,
+            verdict=verdict,
+            confidence=confidence_pct,
+            models_agree=True,
+        )
+
+        # 6. Combined panel
         combined_panel = self.create_combined_panel(
             orig_rgb=orig_rgb,
             face_crop_rgb=face_crop_rgb,
@@ -401,6 +411,10 @@ class InferencePipeline:
             "prob_real": prob_real,
             "prob_fake": prob_fake,
             "heatmap": heatmap,
+            "explanation": region_info["explanation_text"],
+            "region_shares": region_info["region_shares"],
+            "boundary_share": region_info["boundary_share"],
+            "interior_share": region_info["interior_share"],
             "face_crop": face_crop_rgb,
             "heatmap_overlay": heatmap_overlay,
             "original_image": orig_rgb,
@@ -521,6 +535,7 @@ def run_cli() -> None:
         print(f"VERDICT          : {res['verdict']}")
         print(f"P(Real)          : {res['prob_real'] * 100:.2f}%")
         print(f"P(Fake)          : {res['prob_fake'] * 100:.2f}%")
+        print(f"Explanation      : {res.get('explanation', '')}")
         print("-" * 55)
         print("Saved Outputs    :")
         for k, v in res.get("saved_files", {}).items():

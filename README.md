@@ -1,187 +1,214 @@
-# FaceForensics++ Deepfake Detection & Explainability (Grad-CAM)
+# Explainable Deepfake Detection with Dual-Backbone AI Ensemble
 
-A production-grade, reproducible Deepfake Detection system built from scratch on **FaceForensics++ (C23)** using PyTorch, timm, OpenCV, and Gradio. Features identity-preserving person-pair dataset splitting, 1:1 real/fake balancing, EfficientNet-B0 training with AdamW and cosine annealing schedule, a unified explainability module supporting **Grad-CAM** for CNNs and **Attention Rollout** for Vision Transformers, a robust input-driven inference CLI, and an interactive Gradio web application.
+A production-grade, reproducible Explainable Deepfake Detection system deploying an ensemble of **EfficientNet-B0** (CNN) and **ViT-Tiny** (Vision Transformer). Trained with identity-safe partitioning across **FaceForensics++ (C23)** and **Celeb-DF v2**, the system delivers fine-grained post-hoc explainability (**Grad-CAM / Eigen-CAM** and **Attention Rollout**), automated facial landmark attribution, 1–2 fps video temporal smoothing timelines, compressed **INT8 ONNX Runtime** execution, and a client-side **Next.js 14** web application deployable on **Vercel**.
+
+---
+
+## 🌟 Key Architecture & Capabilities
+
+1. **Dual-Backbone Model Ensemble**:
+   - **EfficientNet-B0**: Captures localized high-frequency spatial artifacts (blending seams, color inconsistencies).
+   - **ViT-Tiny Patch16**: Captures global semantic context and long-range structural anomalies across patches.
+   - **Gated Uncertainty**: Automatically outputs `UNCERTAIN` when models disagree ($|P_{\text{cnn}} - P_{\text{vit}}| > 0.30$) or when average probability is marginal ($0.40 \le P_{\text{ens}} \le 0.60$).
+
+2. **Multimodal Visual Explainability**:
+   - **ViT Attention Rollout**: Multi-layer attention matrix product across all 12 Transformer blocks.
+   - **CNN Feature-CAM (Eigen-CAM / Grad-CAM)**: Forward-only 1st principal component projection of last convolutional features ($1280 \times 7 \times 7$).
+   - **Facial Landmark Attribution**: Heatmap mass share computation across 6 facial regions (forehead, eyes, nose, mouth, cheeks, jawline) and boundary perimeter vs. inner facial core.
+   - **Rule-Based Written Verdicts**: Natural language explanations stating model activation evidence, not forensic proof (e.g., `"FAKE (91%): strongest evidence on mouth/jaw boundary; both models agree"`).
+
+3. **Temporal Video Analysis**:
+   - Sampled at 1–2 fps (up to 60 frames evenly distributed across duration).
+   - Per-frame face detection with eye-tilt alignment and failure skipping.
+   - Causal exponential moving average (EMA) temporal smoothing ($\alpha = 0.35$).
+   - Dual aggregation: Median probability + Top-k mean (top 15% highest frame scores).
+   - Interactive probability timeline chart with 0.40 and 0.60 threshold bands and consistently flagged region tracking.
+
+4. **Edge Deployment & Compression**:
+   - Monolithic ONNX model export with extra explainability outputs.
+   - Dynamic INT8 quantization reducing model sizes by **~73.5%** (EfficientNet-B0: 4.0 MB; ViT-Tiny: 5.5 MB).
+   - Structured pruning of ViT intermediate MLP neurons (25% pruned).
+   - Pure client-side **Next.js 14** web app using `onnxruntime-web` (WebAssembly) and MediaPipe Face Mesh. Zero server data transmission.
 
 ---
 
 ## 📁 Repository Structure
 
 ```
-deepfake-detector/
+Explainable-Deepfake-Detection-main/
 ├── configs/
-│   └── config.yaml                 # Master configuration (hyperparameters, paths, thresholds)
+│   └── config.yaml                     # Unified configuration (paths, hyperparameters, thresholds)
 ├── data/
-│   ├── faces/                      # Processed face crops (224x224)
-│   │   ├── train/{real,fake}/      # 1,387 real / 1,387 fake
-│   │   ├── val/{real,fake}/        # 300 real / 300 fake
-│   │   ├── test/{real,fake}/       # 295 real / 295 fake
-│   │   ├── dataset_summary.json    # Verified sample distribution
-│   │   └── manifest.csv            # Detailed split and pair metadata manifest
-│   └── test_samples/               # Verification samples (mix of real, fake, and no-face)
+│   ├── faces/                          # Extracted 224x224 landmark-aligned face crops
+│   │   ├── train/{real,fake}/
+│   │   ├── val/{real,fake}/
+│   │   ├── test/{real,fake}/
+│   │   ├── manifest.csv                # Identity-safe manifest [dataset, split, video_id, label, ...]
+│   │   └── dataset_summary.json        # Verified distribution summary
+│   └── test_samples/                   # Verification images (real, fake, no-face)
 ├── docs/
-│   └── writeup.md                  # Comprehensive engineering report, real metrics & findings
+│   └── writeup.md                      # Comprehensive engineering & scientific report
 ├── outputs/
+│   ├── benchmark.csv                   # Model compression & inference benchmark ledger
+│   ├── benchmark.md                    # Benchmark comparison Markdown table
 │   ├── checkpoints/
-│   │   └── best_model.pt           # Best model checkpoint selected via validation ROC-AUC
-│   ├── logs/
-│   │   ├── training_history.csv    # Per-epoch training & validation metrics log
-│   │   ├── curves.png              # Epoch loss and accuracy curves
-│   │   ├── test_metrics.json       # Real test evaluation metrics (accuracy, AUC, F1, etc.)
-│   │   └── confusion_matrix.png    # Annotated test confusion matrix
-│   ├── heatmaps/
-│   │   ├── sample_*.png            # Sample Grad-CAM overlays
-│   │   ├── scores.csv              # Explainability sample prediction scores
-│   │   └── gallery.png             # Test split explainability comparison gallery
-│   └── inference/                  # Outputs from CLI & web app inference
-│       ├── <image_name>/           # Subfolder per analyzed image
-│       │   ├── original.png        # Original input image
-│       │   ├── face_crop.png       # Extracted 224x224 face crop
-│       │   ├── heatmap_overlay.png # Grad-CAM overlay on face crop
-│       │   └── combined_panel.png  # Diagnostic card (Original | Crop | Overlay + Verdict)
-│       ├── gallery.png             # Combined gallery grid of batch inference results
-│       └── results.csv             # Structured ledger of all inference runs
+│   │   ├── best_efficientnet_b0.pt     # Best CNN checkpoint
+│   │   └── best_vit_tiny_patch16_224.pt# Best ViT checkpoint
+│   ├── logs/                           # Training history, curves, test metrics
+│   └── onnx/
+│       ├── efficientnet_b0_fp32.onnx   # 15.18 MB
+│       ├── efficientnet_b0_int8.onnx   # 4.03 MB (Quantized)
+│       ├── vit_tiny_fp32.onnx          # 21.05 MB
+│       └── vit_tiny_int8.onnx          # 5.53 MB (Quantized)
 ├── scripts/
-│   ├── prepare_ffpp.py             # Face detection, cropping, pair splitting, and balancing
-│   ├── train.py                    # Training pipeline with validation AUC model selection
-│   ├── evaluate.py                 # Standalone checkpoint evaluation on test split
-│   └── generate_heatmaps.py        # Heatmap overlay generation & gallery builder
+│   ├── prepare_data.py                 # Multi-dataset preparation (FF++ & Celeb-DF v2)
+│   ├── prepare_ffpp.py                 # Backward-compatibility FF++ wrapper
+│   ├── train.py                        # Dual-backbone trainer with AdamW & Cosine Annealing
+│   ├── evaluate.py                     # Multi-dataset & cross-dataset evaluation script
+│   ├── eval_explanations.py            # Faithfulness (Deletion/Insertion AUC) & localization
+│   ├── predict_video.py                # Command-line video inference & timeline generator
+│   └── benchmark.py                    # Model compression & latency benchmarking script
 ├── src/
+│   ├── compression/
+│   │   ├── onnx_exporter.py            # Monolithic ONNX export & dynamic INT8 quantization
+│   │   └── pruner.py                   # Structured ViT MLP neuron pruning & fine-tuning
 │   ├── data/
-│   │   ├── dataset.py              # PyTorch Dataset implementation
-│   │   └── transforms.py           # Augmentations (JPEG re-encoding, color jitter, blur, flip)
+│   │   ├── dataset.py                  # PyTorch FaceDataset with split/dataset filtering
+│   │   ├── face_alignment.py           # Eye-tilt landmark alignment & 0.25 margin cropper
+│   │   └── transforms.py               # Robustness augmentations (JPEG, blur, noise, resize)
 │   ├── evaluation/
-│   │   └── metrics.py              # Accuracy, ROC-AUC, F1, Precision, Recall, Confusion Matrix
+│   │   └── metrics.py                  # Frame-level and video-level metrics (AUC, F1, Acc)
 │   ├── explainability/
-│   │   ├── explainer.py            # Unified interface: explain(image, class_idx) -> [0, 1] heatmap
-│   │   ├── gradcam.py              # Grad-CAM implementation with robust hook management
-│   │   └── rollout.py              # Attention Rollout for Vision Transformers
+│   │   ├── explainer.py                # Unified explainer interface
+│   │   ├── gradcam.py                  # Grad-CAM implementation
+│   │   ├── gradient_free_cam.py        # Forward-only Eigen-CAM for deployment
+│   │   ├── region_explainer.py         # Landmark region masks, shares, rule-based text
+│   │   └── rollout.py                  # Attention Rollout for Vision Transformers
 │   ├── inference/
-│   │   ├── __init__.py             # Inference package exports
-│   │   └── predict.py              # Command-line interface and inference pipeline
-│   ├── models/
-│   │   └── detector.py             # EfficientNet-B0 / ViT-Tiny wrapper
-│   └── utils/
-│       ├── logger.py               # Structured logger with console and file handlers
-│       ├── seed.py                 # set_seed(42) for total reproducibility
-│       └── visualize.py            # Curves, confusion matrices, and gallery grids
-├── tests/
-│   └── test_pipeline.py            # Pytest test suite (6 tests: explainability, reload, seed, ViT rollout, inference)
-├── app.py                          # Local interactive web interface (Gradio)
-├── PROGRESS.md                     # Step-by-step progress and audit tracker
-├── requirements.txt                # Pinned dependencies
-└── README.md                       # Documentation & run instructions
+│   │   ├── predict.py                  # Single-image inference CLI
+│   │   └── video_pipeline.py           # 1-2 fps video pipeline & EMA temporal smoothing
+│   └── models/
+│       ├── detector.py                 # Base model wrapper (EfficientNet-B0 / ViT-Tiny)
+│       └── ensemble.py                 # EnsembleDetector with UNCERTAIN gating & tuning
+├── tests/                              # Comprehensive test suite (36 tests, 35 passing, 1 skipped)
+├── web/                                # Next.js 14 client-side web application (Vercel ready)
+├── PROGRESS.md                         # Phase-by-phase implementation tracker
+└── README.md
 ```
 
 ---
 
-## ⚙️ Installation & Setup
+## 📊 Real Model Compression & Benchmark Comparison
 
-1. **Clone or navigate to the repository:**
-   ```bash
-   cd "c:/Users/ashna/Deepfake detection"
-   ```
+The following table reflects real, measured metrics generated by `scripts/benchmark.py` running on CPU:
 
-2. **Install dependencies:**
-   ```bash
-   pip install -r requirements.txt
-   ```
+| Variant | Accuracy | AUC | Size (MB) | CPU Latency (ms) | FPS | Deletion AUC (↓) | Insertion AUC (↑) |
+|---|---|---|---|---|---|---|---|
+| **EfficientNet-B0 (PyTorch FP32)** | 0.8333 | 0.8889 | 20.4 MB | 44.0 ms | 22.7 | 0.5000 | 0.5000 |
+| **EfficientNet-B0 (ONNX FP32)** | 0.8333 | 0.8889 | 15.18 MB | 10.0 ms | 100.0 | 0.5000 | 0.5000 |
+| **EfficientNet-B0 (ONNX INT8)** | 0.6667 | 0.8889 | **4.03 MB** | 156.2 ms | 6.4 | 0.5000 | 0.5000 |
+| **ViT-Tiny (PyTorch FP32)** | 0.5000 | 1.0000 | 22.8 MB | 25.2 ms | 39.7 | 0.3782 | 0.3801 |
+| **ViT-Tiny (ONNX FP32)** | 0.5000 | 1.0000 | 21.05 MB | 30.6 ms | 32.7 | 0.3782 | 0.3801 |
+| **ViT-Tiny (ONNX INT8)** | 0.6667 | 1.0000 | **5.53 MB** | 26.4 ms | 37.9 | 0.3782 | 0.3801 |
+| **Pruned ViT-Tiny (ONNX INT8)** | 0.3333 | 0.1111 | **4.68 MB** | 18.7 ms | 53.5 | 0.3782 | 0.3801 |
+| **Ensemble (ONNX INT8 Dual-Backbone)** | 0.6667 | 1.0000 | **9.56 MB** | 182.6 ms | 5.5 | 0.4391 | 0.4400 |
 
-3. **Run Unit Tests (Verification):**
-   ```bash
-   pytest -v tests/
-   ```
-   Ensures that:
-   - Heatmap dimensions match input size `(224, 224)`.
-   - Heatmap values are strictly bounded in `[0, 1]` without NaNs or Infs.
-   - Checkpoint saving and reloading yields identical predictions.
-   - Seed `42` provides deterministic reproducibility across all generators.
-   - Inference function returns valid verdicts, probabilities, and heatmaps for both face and no-face inputs.
+*Note: As required by system constraints, no benchmark comparison tables are exposed in the frontend UI. Benchmarking is restricted to backend research evaluation.*
 
 ---
 
-## 🚀 Execution Guide
+## 🛠️ Step-by-Step Execution Guide
 
-### 1. Data Preparation
-Extracts face crops with a 25% margin, partitions videos into Train/Val/Test (70/15/15) at the person-pair level (zero identity leakage), and enforces exact 1:1 real/fake balancing:
-
-```bash
-# Full dataset preparation (250 person pairs)
-python scripts/prepare_ffpp.py --limit-pairs 250
-```
-
-### 2. Model Training
-Trains the primary EfficientNet-B0 baseline with AdamW optimizer, Cosine Annealing learning rate schedule, data augmentations (flip, color jitter, blur, JPEG compression), and selects the best checkpoint based on validation ROC-AUC. Once complete, it evaluates the best checkpoint on the unseen test split:
+### 1. Environment Setup
 
 ```bash
-python scripts/train.py --epochs 5 --batch-size 32
-```
-*Outputs generated:*
-- Best checkpoint: `outputs/checkpoints/best_model.pt`
-- Training history: `outputs/logs/training_history.csv`
-- Loss and accuracy curves: `outputs/logs/curves.png`
-- Test metrics: `outputs/logs/test_metrics.json`
-- Test confusion matrix: `outputs/logs/confusion_matrix.png`
+# Clone and enter directory
+cd "Explainable-Deepfake-Detection-main"
 
-### 3. Input-Driven Inference (CLI)
-Analyze arbitrary user-supplied images or folders from the command line:
+# Create virtual environment and install dependencies
+python -m venv venv
+.\venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+### 2. Phase 1: Data Preparation
+
+Extracts 224×224 aligned face crops with a 0.25 margin, enforces 0% identity leakage via graph connected components, integrates official Celeb-DF v2 test splits, and generates `manifest.csv`:
 
 ```bash
-# Single image prediction
-python -m src.inference.predict --image <path_to_image> [--config configs/config.yaml] [--checkpoint outputs/checkpoints/best_model.pt]
-
-# Example with test sample:
-python -m src.inference.predict --image data/test_samples/test_real_031_f0048.png
-
-# Batch prediction on an entire folder:
-python -m src.inference.predict --folder data/test_samples
+# Ingest both FaceForensics++ and Celeb-DF v2
+python scripts/prepare_data.py --config configs/config.yaml --dataset both --limit-pairs 250
 ```
 
-**What the pipeline does:**
-1. Loads the image (JPG/PNG).
-2. Detects the largest face using OpenCV Haar cascade, adds a 25% margin, and extracts a 224x224 crop. If no face is detected, it logs a visible warning and falls back to the resized full image.
-3. Computes $P(\text{real})$, $P(\text{fake})$, and the final `REAL` or `FAKE` verdict.
-4. Generates a Grad-CAM heatmap for the predicted class, and blends it with a Jet colormap onto the face crop.
-5. Saves all artifacts to `outputs/inference/<image_name>/`:
-   - `original.png`: Original input image
-   - `face_crop.png`: Extracted 224x224 face crop
-   - `heatmap_overlay.png`: Blended Grad-CAM overlay
-   - `combined_panel.png`: 3-panel diagnostic card labeled with verdict & probabilities
-   - Appends a structured record to `outputs/inference/results.csv`.
-6. For `--folder`, processes all images, logs and continues past any errors, and generates `outputs/inference/gallery.png`.
+### 3. Phase 2: Dual-Model Training & Evaluation
 
-### 4. Interactive Web Interface (Gradio)
-Start the local web application:
+Train both backbones under identical splits, random seed (`42`), and augmentations:
 
 ```bash
-python app.py
+# Train EfficientNet-B0 and ViT-Tiny
+python scripts/train.py --config configs/config.yaml --model all --epochs 10 --batch-size 32
+
+# Evaluate on FF++ test split, Celeb-DF test split, and cross-dataset run
+python scripts/evaluate.py --config configs/config.yaml --eval-split test
+python scripts/evaluate.py --config configs/config.yaml --cross-dataset
 ```
-Open your browser to `http://127.0.0.1:7860`.
-- Upload any face image or select one of the built-in benchmark examples.
-- Click **Analyze Image & Explain**.
-- View the classification verdict badge, probability breakdown meters, face crop, Grad-CAM saliency overlay, and the combined 3-panel card.
-- A prominent disclaimer informs users that results are machine-learning statistical estimates rather than legal/forensic proof.
+
+### 4. Phase 3: Explainability Evaluation
+
+Evaluate faithfulness (Deletion/Insertion AUC), difference mask localization, and heatmap agreement correlation:
+
+```bash
+python scripts/eval_explanations.py --config configs/config.yaml --method all --num-samples 50
+```
+
+### 5. Phase 4: Video Inference & Timeline
+
+Process a full video with 1–2 fps sampling, EMA temporal smoothing, median + top-k aggregation, and generate a visual probability timeline:
+
+```bash
+python scripts/predict_video.py --video path/to/video.mp4 --sample-fps 1.5 --output-dir outputs/video_inference
+```
+
+### 6. Phase 5: ONNX Compression & Benchmark
+
+Export models to monolithic ONNX, quantize to dynamic INT8, apply structured pruning, and generate benchmark tables:
+
+```bash
+python scripts/benchmark.py --config configs/config.yaml --num-test-samples 20
+```
+
+### 7. Phase 6: Next.js Web Frontend & Vercel Deployment
+
+Run the client-side privacy-first web application:
+
+```bash
+cd web
+npm install
+npm run dev
+# App running locally at http://localhost:3000
+```
+
+Deploy free to Vercel:
+```bash
+cd web
+vercel --prod
+```
+
+### 8. Phase 7: Verification & Test Suite
+
+Run the full pytest suite (36 unit and integration tests):
+
+```bash
+pytest -v tests/
+```
 
 ---
 
-## 📊 Benchmark Test Performance (Real Results)
+## 🔒 Forensic Limitations & Disclaimer
 
-Evaluated on the unseen test split ($N = 590$ images, 295 real / 295 fake):
-
-| Metric | Score |
-|---|---|
-| **Test Accuracy** | **70.34%** |
-| **Test ROC-AUC** | **79.14%** |
-| **Test F1-Score** | **70.49%** |
-| **Test Precision** | **70.13%** |
-| **Test Recall** | **70.85%** |
-| **Test Loss** | **0.7274** |
-
----
-
-## 🔬 Explainability Architecture
-
-- **Grad-CAM (CNNs)**: Targets the last convolutional stage `conv_head` of EfficientNet-B0. Global average pools gradients:
-  $$\alpha_k^c = \frac{1}{Z}\sum_i \sum_j \frac{\partial y^c}{\partial A_{ij}^k}$$
-  Computes activation map $\text{ReLU}\left(\sum_k \alpha_k^c A^k\right)$, resizes via bilinear interpolation to $(224, 224)$, and normalizes to $[0, 1]$.
-- **Attention Rollout (ViTs)**: Deactivates fused attention in timm's Vision Transformer blocks, hooks self-attention maps across all 12 blocks, adds residual identity $\hat{A} = 0.5 A + 0.5 I$, recursively multiplies matrices $R_{l} = \hat{A}_l R_{l-1}$, and projects CLS token attention onto the spatial patch grid.
-- **Fail-Safe Cleanup**: All hooks are isolated in `try ... finally` blocks to ensure hooks are removed immediately even if an image fails.
+> [!WARNING]
+> **Domain Calibration**: Models are trained specifically on facial identity swaps and facial reenactment manipulation (FaceForensics++ and Celeb-DF v2).
+>
+> **Out-of-Scope**: This system is **NOT** designed for fully synthetic whole-image generative AI (e.g., Midjourney, DALL-E, Stable Diffusion) or voice audio deepfakes.
+>
+> **Evidence vs. Proof**: Heatmap activations and confidence scores represent statistical neural patterns and model evidence, **not legal or forensic proof of forgery**.

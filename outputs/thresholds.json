@@ -1,0 +1,17 @@
+{
+  "version": "1.0",
+  "tuned_on": "validation",
+  "num_val_samples": 1000,
+  "uncertain_threshold_low": 0.42,
+  "uncertain_threshold_high": 0.58,
+  "disagreement_threshold": 0.4,
+  "base_accuracy": 0.889,
+  "confident_accuracy": 0.9331,
+  "uncertain_accuracy": 0.6351,
+  "coverage": 0.852,
+  "labels": {
+    "low_side": "REAL",
+    "high_side": "FAKE",
+    "band": "UNCERTAIN"
+  }
+}

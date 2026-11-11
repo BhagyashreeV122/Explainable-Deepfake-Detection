@@ -1,12 +1,11 @@
-"""Inference module for deepfake detection and explainability."""
+"""Inference module for single images, folders, and video sequence timelines."""
 
-from typing import Any
+from src.inference.predict import InferencePipeline, predict_single_image
+from src.inference.video_pipeline import VideoInferencePipeline, apply_exponential_smoothing
 
-__all__ = ["InferencePipeline", "predict_single_image", "run_cli"]
-
-
-def __getattr__(name: str) -> Any:
-    if name in ("InferencePipeline", "predict_single_image", "run_cli"):
-        import src.inference.predict as _predict
-        return getattr(_predict, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+__all__ = [
+    "InferencePipeline",
+    "predict_single_image",
+    "VideoInferencePipeline",
+    "apply_exponential_smoothing",
+]
